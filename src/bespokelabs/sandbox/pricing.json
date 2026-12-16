@@ -120,13 +120,13 @@
       "notes": "Active CPU billing: vCPU charged only during active execution cycles."
     },
     "fly_sprites": {
-      "vcpu_per_hour_usd": 0.07,
-      "ram_gib_per_hour_usd": 0.017,
-      "storage_gib_per_month_usd": 0.15,
+      "vcpu_per_hour_usd": 0.0385,
+      "ram_gib_per_hour_usd": 0.021875,
+      "storage_gib_per_month_usd": 0.02,
       "per_execution_usd": 0.0,
-      "free_tier": "NVMe hibernation ($0 compute when hibernated after ~30s idle)",
-      "pricing_url": "https://sprites.dev/",
-      "notes": "Sub-second NVMe checkpoint and wake."
+      "free_tier": "Sprites 2 per-second billing ($0 compute when warm-stopped/suspended/cold; ephemeral disks $0 storage)",
+      "pricing_url": "https://docs.fly.io/sprites/sprites-2/overview#pricing",
+      "notes": "Sprites 2 (API 2026-12-01, Virginia iad): $0.0385/CPU-h + $0.021875/GB-h (<=16 GB billed on actual VM memory used; >16 GB on requested memory), checkpoint + fork, systemd OCI images, strict egress rules, scoped fm2_ tokens, per-Sprite spend_limit."
     },
     "google_cloud_run": {
       "vcpu_per_hour_usd": 0.0648,

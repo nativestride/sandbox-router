@@ -90,18 +90,25 @@ class FactoryBackendsAndRoutingTests(unittest.TestCase):
         get_polls = [c for c in calls if c[0] == "GET" and c[1].endswith("/sb-v1")]
         self.assertEqual(len(get_polls), 3)
 
-    def test_fly_sprites_suspend_wake_snapshot_and_confirmed_teardown(self) -> None:
-        calls: list[tuple[str, str]] = []
+    def test_fly_sprites_2_fork_ndjson_egress_spend_limit_and_confirmed_teardown(self) -> None:
+        calls: list[tuple[str, str, dict[str, str], Any]] = []
 
         def fake_transport(
             method: str, url: str, headers: dict[str, str], payload: Any, timeout: float
         ) -> tuple[int, bytes]:
-            calls.append((method, url))
+            calls.append((method, url, dict(headers), payload))
             if method == "POST" and url.endswith("/sprites"):
-                return 201, json.dumps({"id": "sp-42"}).encode()
-            if method == "POST" and url.endswith("/checkpoints"):
-                return 201, json.dumps({"checkpoint_id": "chk-99"}).encode()
-            if method == "GET" and url.endswith("/sprites/sp-42"):
+                ndjson = b'{"type":"progress","msg":"pulling"}\n{"type":"created","sprite":{"name":"sp-42","status":"running"}}\n'
+                return 200, ndjson
+            if method == "POST" and url.endswith("/checkpoint"):
+                return 200, b'{"type":"checkpoint","id":"chk-99"}\n'
+            if method == "POST" and url.endswith("/fork"):
+                return 200, b'{"type":"fork","sprite_name":"sp-fork-1"}\n'
+            if method == "POST" and url.endswith("/tokens"):
+                return 200, json.dumps({"token": "fm2_child_tok"}).encode()
+            if method == "POST" and url.endswith("/exec"):
+                return 200, json.dumps({"type": "exec", "stdout": base64.b64encode(b"hello-bin").decode(), "exit_status": 0}).encode()
+            if method == "GET" and ("/sprites/sp-42" in url or "/sprites/sp-fork-1" in url):
                 return 404, b'{"message":"gone"}'
             return 200, b"{}"
 
@@ -111,17 +118,32 @@ class FactoryBackendsAndRoutingTests(unittest.TestCase):
                 backend="fly_sprites",
                 cpu=4,
                 memory_mb=8192,
-                backend_options={"teardown_poll_interval_secs": 0.0},
+                image="ghcr.io/nativestride/helper:2026.12",
+                network=NetworkPolicy(mode="allowlist", domains=("gitlab.com", "api.anthropic.com")),
+                backend_options={
+                    "name": "sp-42",
+                    "init": "systemd",
+                    "spend_limit_cents": 2500,
+                    "mint_scoped_token": True,
+                    "teardown_poll_interval_secs": 0.0,
+                },
             )
         )
+        # Every request carries Sprites-Api-Version: 2026-12-01
+        self.assertTrue(all(h.get("Sprites-Api-Version") == "2026-12-01" for _, _, h, _ in calls))
+        self.assertEqual(sess.scoped_token, "fm2_child_tok")
         sess.suspend()
         sess.wake()
         snap = sess.snapshot("filesystem")
-        self.assertEqual(snap.snapshot_id, "chk-99")
-        self.assertEqual(snap.backend, "fly_sprites")
+        self.assertEqual(snap.snapshot_id, "sp-42@chk-99")
+        forked = sess.fork(snap.snapshot_id, new_sprite_name="sp-fork-1", ephemeral_disk=True)
+        self.assertEqual(forked.provider_resource_id, "sp-fork-1")
+        sess.write_file("/tmp/a.bin", b"hello-bin")
+        self.assertEqual(sess.read_file("/tmp/a.bin"), b"hello-bin")
+        forked.destroy()
         sess.destroy()
-        verbs = [m for m, _ in calls]
-        self.assertEqual(verbs, ["POST", "POST", "POST", "POST", "DELETE", "GET"])
+        self.assertTrue(any(m == "POST" and u.endswith("/tokens/revoke") for m, u, _, _ in calls))
+        self.assertTrue(any(m == "POST" and u.endswith("/policy/network") for m, u, _, _ in calls))
 
     def test_google_cloud_run_jobs_submit_status_and_cancel(self) -> None:
         def fake_transport(
@@ -151,7 +173,7 @@ class FactoryBackendsAndRoutingTests(unittest.TestCase):
     def test_two_stage_capability_gate_never_downgrades_isolation_or_nested_docker(self) -> None:
         all_cfg = {"local", "daytona", "google_cloud_run", "vercel", "fly_sprites", "modal"}
 
-        # 1. Intermittent review demanding MICROVM + egress allowlist -> only vercel qualifies
+        # 1. Intermittent review demanding MICROVM + egress allowlist -> vercel + fly_sprites (Sprites 2 strict egress)
         r1 = select_factory_backends(
             PlacementRequest(
                 profile="intermittent_review",
@@ -160,7 +182,19 @@ class FactoryBackendsAndRoutingTests(unittest.TestCase):
             ),
             all_cfg,
         )
-        self.assertEqual(r1, ["vercel"])
+        self.assertEqual(r1, ["vercel", "fly_sprites"])
+
+        # 1b. When EU residency is also required, Sprites 2 (iad-only) is automatically filtered out
+        r1_eu = select_factory_backends(
+            PlacementRequest(
+                profile="intermittent_review",
+                min_isolation=IsolationTier.MICROVM,
+                requires_egress_allowlist=True,
+                requires_eu_region=True,
+            ),
+            all_cfg,
+        )
+        self.assertEqual(r1_eu, ["vercel"])
 
         # 2. Stateless Playwright job with Always Free Cloud Run available -> google_cloud_run first
         r2 = select_factory_backends(

@@ -43,7 +43,9 @@ BACKEND_ISOLATION: dict[str, IsolationTier] = {
 }
 
 BACKEND_SUPPORTS_NESTED_DOCKER: frozenset[str] = frozenset({"daytona", "fly_sprites", "kubernetes"})
-BACKEND_SUPPORTS_ALLOWLIST_EGRESS: frozenset[str] = frozenset({"vercel", "daytona", "modal", "boxd", "maritime"})
+BACKEND_SUPPORTS_ALLOWLIST_EGRESS: frozenset[str] = frozenset({"vercel", "fly_sprites", "daytona", "modal", "boxd", "maritime"})
+# Sprites 2 currently runs in Virginia (iad) only; EU-resident data workloads stay on EU-capable backends.
+BACKEND_SUPPORTS_EU_REGION: frozenset[str] = frozenset({"local", "docker", "daytona", "google_cloud_run", "modal", "vercel", "boxd"})
 
 
 @dataclass(frozen=True)
@@ -52,6 +54,7 @@ class PlacementRequest:
     min_isolation: IsolationTier = IsolationTier.CONTAINER
     requires_nested_docker: bool = False
     requires_egress_allowlist: bool = False
+    requires_eu_region: bool = False
     cloud_run_free_tier_available: bool = True
     local_headroom_available: bool = False
 
@@ -61,7 +64,7 @@ def select_factory_backends(
     configured_backends: set[str] | frozenset[str],
 ) -> list[str]:
     """Two-stage placement: (1) strict capability gate, (2) billing-model cost ranking."""
-    # Stage 1: Fail-closed Capability Gate (never downgrades isolation, docker, or egress)
+    # Stage 1: Fail-closed Capability Gate (never downgrades isolation, docker, egress, or EU residency)
     eligible: set[str] = set()
     for name in configured_backends:
         tier = BACKEND_ISOLATION.get(name)
@@ -70,6 +73,8 @@ def select_factory_backends(
         if req.requires_nested_docker and name not in BACKEND_SUPPORTS_NESTED_DOCKER:
             continue
         if req.requires_egress_allowlist and name not in BACKEND_SUPPORTS_ALLOWLIST_EGRESS:
+            continue
+        if req.requires_eu_region and name not in BACKEND_SUPPORTS_EU_REGION:
             continue
         eligible.add(name)
 

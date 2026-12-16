@@ -88,8 +88,12 @@ def _default_transport(
     data = None
     req_headers = {"Accept": "application/json", **headers}
     if payload is not None:
-        data = json.dumps(payload).encode("utf-8")
-        req_headers["Content-Type"] = "application/json"
+        if isinstance(payload, (bytes, bytearray)):
+            data = bytes(payload)
+            req_headers.setdefault("Content-Type", "application/octet-stream")
+        else:
+            data = json.dumps(payload).encode("utf-8")
+            req_headers.setdefault("Content-Type", "application/json")
     req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
