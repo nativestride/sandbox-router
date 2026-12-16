@@ -6,7 +6,9 @@ from bespokelabs.sandbox.backends.boxd import BoxdClient
 from bespokelabs.sandbox.backends.daytona import DaytonaClient
 from bespokelabs.sandbox.backends.docker import DockerClient
 from bespokelabs.sandbox.backends.e2b import E2BClient
+from bespokelabs.sandbox.backends.fly_sprites import FlySpritesClient
 from bespokelabs.sandbox.backends.gcp_batch import GcpBatchClient
+from bespokelabs.sandbox.backends.google_cloud_run import GoogleCloudRunClient
 from bespokelabs.sandbox.backends.kubernetes import KubernetesClient
 from bespokelabs.sandbox.backends.local import LocalClient
 from bespokelabs.sandbox.backends.maritime import MaritimeClient
@@ -17,6 +19,7 @@ from bespokelabs.sandbox.backends.ray import RayClient
 from bespokelabs.sandbox.backends.runpod import RunpodClient
 from bespokelabs.sandbox.backends.safehouse import SafehouseClient
 from bespokelabs.sandbox.backends.tensorlake import TensorlakeClient
+from bespokelabs.sandbox.backends.vercel import VercelClient
 
 # Maps backend name -> backend client class. A client is the per-provider
 # factory: instantiating it verifies the SDK is importable; its create()
@@ -37,5 +40,8 @@ BACKENDS: dict[str, type] = {
     "boxd": BoxdClient,
     "maritime": MaritimeClient,
     "gcp_batch": GcpBatchClient,
+    "google_cloud_run": GoogleCloudRunClient,
     "kubernetes": KubernetesClient,
+    "vercel": VercelClient,
+    "fly_sprites": FlySpritesClient,
 }
